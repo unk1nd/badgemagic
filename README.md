@@ -32,6 +32,13 @@ this at your own risk.
 - **A charging screen.** Plugged in, the badge shows "Charging" or "Full" and a softly shaded bar. Uploads work all the while.
 
   ![The charging screen: the bar fills up, then it says Full](gfx/charging_preview.gif)
+- **A speed readout,** from xecaz's version. A short press on KEY1 shows two numbers over the scene, another one hides
+  them: how many pictures the badge drew in the last second, and how many milliseconds the slowest of them took. At 76
+  pictures a second there are about 13 ms for each.
+
+  ![The speed readout over parts of the scene](gfx/speed_preview.gif)
+
+  The badge measures these numbers live; the ones in this GIF are estimates from the PC.
 
 ## 64 brightness levels
 
