@@ -57,12 +57,13 @@ cc -O2 -Ifw/src -o greycheck tools/greycheck.c && ./greycheck
 
 ## Thanks
 
+- **[xecaz](https://github.com/xecaz)**, who started this madness. The effects engine, the brightness levels and the
+  updates over USB all began in [badge.magic.xecaz](https://github.com/xecaz/badge.magic.xecaz).
 - **[taxfromdk](https://github.com/taxfromdk)** for pointing me in the right direction on the calibration of the LEDs.
   The camera measurements behind the light table come from the [badgefun](https://github.com/taxfromdk/badgefun)
   project (Apache 2.0).
 - **pippin** for sharing his knowledge of how to optimise it even further.
-- **[xecaz](https://github.com/xecaz/badge.magic.xecaz)** and **[FOSSASIA](https://github.com/fossasia/badgemagic-firmware)**
-  for the firmware this is built on.
+- **[FOSSASIA](https://github.com/fossasia/badgemagic-firmware)** for the Badge Magic firmware underneath it all.
 
 ## What is different from FOSSASIA's firmware
 
