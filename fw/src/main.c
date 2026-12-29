@@ -22,6 +22,7 @@
 #include "legacyctrl.h"
 #include "fx.h"
 #include "charge.h"
+#include "greycal.h"
 
 #define NEXT_STATE(v, min, max) \
 				(v)++; \
@@ -88,13 +89,14 @@ static tmosTaskID common_taskid = INVALID_TASK_ID ;
 
 volatile uint16_t fb[LED_COLS] = {0};
 
-/* Grey picture: two buffers of GREY_PLANES bit planes. The display shows
+/* Grey picture, three buffers: levels 0 .. 63 row by row. The display shows
  * grey_fb[grey_front] while grey_on is set; the other one is filled by
  * stream_grey() and swapped in on commit, so a half-received picture never
  * shows. While grey_on is 0 the display works exactly as before, from fb[]. */
 /* The third buffer is for the effects engine only: one on show, one waiting
- * for the display's next sweep, one to draw the next picture into. */
-volatile uint16_t grey_fb[3][GREY_PLANES][LED_COLS];
+ * for the display's next sweep, one the engine draws the next picture into, directly. */
+volatile uint8_t grey_fb[3][LED_ROWS * LED_COLS];
+static uint32_t grey_pin[GREY_PINS][2], grey_mask[2]; // LED pins, for the display interrupt
 volatile uint8_t grey_front, grey_on;
 static uint8_t grey_playing; // the stored animation is running
 static uint16_t grey_n, grey_i;
@@ -350,16 +352,12 @@ void grey_off()
 }
 
 /* levels packed 4 bits each (high half of a byte first), column by column,
- * top to bottom -> bit planes of grey_fb[buf] */
+ * top to bottom -> grey_fb[buf] */
 static void grey_unpack(int buf, int col, int pairs, const uint8_t *d)
 {
 	for (int n = 0; n < pairs * 2 * LED_ROWS; n++) {
 		int lvl = (n & 1) ? (d[n >> 1] & 0x0f) : (d[n >> 1] >> 4);
-		int c = col + n / LED_ROWS, row = n % LED_ROWS;
-		for (int p = 0; p < GREY_PLANES; p++) {
-			uint16_t v = grey_fb[buf][p][c] & ~(1 << row);
-			grey_fb[buf][p][c] = v | (((lvl >> p) & 1) << row);
-		}
+		grey_fb[buf][n % LED_ROWS * LED_COLS + col + n / LED_ROWS] = lvl * 21 / 5;
 	}
 }
 
@@ -415,39 +413,11 @@ static int grey_play_start()
 	return 1;
 }
 
-/* Levels (row by row) into the bit planes the display interrupt shows.
- * From RAM: in the flash this loop took about as long as drawing a
- * picture (found 2026-12-29: 8 ms of drawing, but 16 ms from picture to
- * picture). */
-__HIGH_CODE
-__attribute__((noinline, optimize("O2", "no-tree-loop-distribute-patterns")))
-static void grey_pack(const uint8_t *lv, volatile uint16_t (*dst)[LED_COLS])
-{
-	for (int c = 0; c < LED_COLS; c++) {
-		uint32_t p0 = 0, p1 = 0, p2 = 0, p3 = 0;
-		const uint8_t *q = lv + c;
-		for (int row = 0; row < LED_ROWS; row++) {
-			uint32_t l = *q;
-			q += FX_W;
-			p0 |= (l & 1) << row;
-			p1 |= ((l >> 1) & 1) << row;
-			p2 |= ((l >> 2) & 1) << row;
-			p3 |= ((l >> 3) & 1) << row;
-		}
-		dst[0][c] = p0;
-		dst[1][c] = p1;
-		dst[2][c] = p2;
-		dst[3][c] = p3;
-	}
-}
-
 static void grey_play_step()
 {
-	static uint8_t pic[GREY_PIC_SIZE];
 	int back = !grey_front;
 
 	if (grey_fx) {
-		static uint8_t lv[FX_W * FX_H];
 		static uint32_t sec_start, frames, worst;
 		uint32_t now = TMOS_GetSystemClock(); // ticks of 625 us
 
@@ -458,6 +428,7 @@ static void grey_play_step()
 		back = 0;
 		while (back == shown || back + 1 == waiting)
 			back++;
+		uint8_t *lv = (uint8_t *)grey_fb[back]; // not on show: nobody else reads it
 		uint32_t c0 = R32_RTC_CNT_32K;        // 1/32768 s
 
 		static uint32_t temp_at;
@@ -492,10 +463,9 @@ static void grey_play_step()
 				for (int i = 0; i < 4; i++)
 					for (int row = 0; row < 5; row++)
 						if ((font3x5[txt[k] - ' '][i] >> row) & 1)
-							lv[(row + 1) * FX_W + 1 + k * 4 + i] = 15;
+							lv[(row + 1) * FX_W + 1 + k * 4 + i] = 63;
 		}
-		grey_pack(lv, grey_fb[back]);
-		// drawing and packing together: what one picture costs
+		// what one picture costs
 		uint32_t took = (R32_RTC_CNT_32K - c0) & 0xffff;
 		if (took > worst)
 			worst = took;
@@ -514,7 +484,8 @@ static void grey_play_step()
 				used + 2 >= fx_ticks ? 2 : fx_ticks - used);
 		return;
 	}
-	EEPROM_READ(GREY_STORE_OFFS + 8 + grey_i * GREY_PIC_SIZE, pic, sizeof(pic));
+	uint8_t pic[GREY_PIC_SIZE];
+	EEPROM_READ(GREY_STORE_OFFS + 8 + grey_i * GREY_PIC_SIZE, pic, GREY_PIC_SIZE);
 	grey_unpack(back, 0, LED_COLS / 2, pic + 1);
 	grey_front = back;
 	grey_on = 1;
@@ -803,9 +774,9 @@ uint8_t stream_grey(uint8_t *params, uint16_t len)
 
 	if (flags & GREY_F_TEST) {
 		for (int c = 0; c < LED_COLS; c++) {
-			int lvl = c * GREY_LEVELS / LED_COLS;
-			for (int p = 0; p < GREY_PLANES; p++)
-				grey_fb[back][p][c] = ((lvl >> p) & 1) ? 0x7ff : 0;
+			int lvl = c * (GREY_LEVELS - 1) / (LED_COLS - 1);
+			for (int row = 0; row < LED_ROWS; row++)
+				grey_fb[back][row * LED_COLS + c] = lvl;
 		}
 	} else if (len >= 3) {
 		int col = params[1], pairs = params[2];
@@ -1049,6 +1020,11 @@ int main()
 	usb_start();
 
 	led_init();
+	led_pin_masks(grey_pin);
+	for (int k = 0; k < GREY_PINS; k++) {
+		grey_mask[0] |= grey_pin[k][0];
+		grey_mask[1] |= grey_pin[k][1];
+	}
 	TMR0_TimerInit(LED_TICK);
 	TMR0_ITCfg(ENABLE, TMR0_3_IT_CYC_END);
 	PFIC_EnableIRQ(TMR0_IRQn);
@@ -1094,54 +1070,76 @@ __HIGH_CODE
 void TMR0_IRQHandler(void)
 {
 	static int i;
-	static uint8_t grey_timer, gcol, gphase;
+	static uint8_t grey_timer, gcol, gstep;
+	static uint8_t lag = 60;       // counts from an interrupt to its port writes
+	static grey_plan_t plan;
 	int state;
 
 	if (TMR0_GetITFlag(TMR0_3_IT_CYC_END)) {
 		if (grey_on) {
-			/* Bit planes: plane n is lit for GREY_UNIT << n. The timer is
-			 * restarted just before each write, so every plane lasts from
-			 * one write to the next. The shortest plane is waited out
-			 * right here: an interrupt that came late would otherwise
-			 * stretch it by a large part of its length. */
-			const volatile uint16_t (*pl)[LED_COLS] = grey_fb[grey_front];
-			int c = gcol * 2;
+			/* A column pair is lit in steps, more LEDs with each, and
+			 * then dark for the rest of its time; greycal.h has worked out
+			 * the pins and times. In the dark part the next pair is worked
+			 * out. The timer goes on counting from 0 when it interrupts, so
+			 * its count tells how late the writes come; the least seen is
+			 * what they always take, and is taken off every step. A step
+			 * too short for an interrupt of its own is waited out here. */
+			uint32_t late;
 
-			grey_timer = 1;
-			switch (gphase) {
-			case 0:
-				TMR0_RESTART(0x3ffffff);
-				led_write2dcol(gcol, pl[0][c], pl[0][c + 1]);
-				while (R32_TMR0_COUNT < GREY_UNIT)
-					;
-				TMR0_RESTART(GREY_UNIT * 2);
-				led_write2dcol(gcol, pl[1][c], pl[1][c + 1]);
-				gphase = 1;
-				break;
-			case 1:
-				TMR0_RESTART(GREY_UNIT * 4);
-				led_write2dcol(gcol, pl[2][c], pl[2][c + 1]);
-				gphase = 2;
-				break;
-			default:
-				TMR0_RESTART(GREY_UNIT * 8);
-				led_write2dcol(gcol, pl[3][c], pl[3][c + 1]);
-				gphase = 0;
-				if (++gcol >= LED_COLS / 2) {
-					gcol = 0;
-					if (grey_swap) { // a new picture for the next sweep
-						grey_front = grey_swap - 1;
-						grey_swap = 0;
-					}
-				}
-				break;
-			}
 			TMR0_ClearITFlag(TMR0_3_IT_CYC_END);
+			if (!grey_timer) {     // the first time: start with a dark pair
+				grey_timer = 1;
+				gcol = LED_COLS / 2 - 1;
+				gstep = plan.n = 0;
+				plan.rest = GREY_REST;
+			}
+			if (gstep < plan.n) {
+				uint32_t other_a = R32_PA_DIR & ~grey_mask[0], other_b = R32_PB_DIR & ~grey_mask[1];
+				uint32_t drv_a = R32_PA_PD_DRV & ~grey_mask[0], drv_b = R32_PB_PD_DRV & ~grey_mask[1];
+				uint32_t wait = 0;             // counts the step before has to last
+				do {
+					const grey_step_t *s = &plan.s[gstep++];
+					uint32_t a = s->a, b = s->b, time = s->time;
+					uint32_t sa = drv_a | (s->strong ? a : 0), sb = drv_b | (s->strong ? b : 0);
+					a |= other_a;
+					b |= other_b;
+					late = R32_TMR0_COUNT;
+					while (wait && R32_TMR0_COUNT < wait)
+						;
+					R32_PA_PD_DRV = sa;
+					R32_PB_PD_DRV = sb;
+					R32_PA_DIR = a;
+					R32_PB_DIR = b;
+					if (time >= GREY_SHORT) {
+						TMR0_RESTART(time - lag);
+						if (!wait && late < lag)
+							lag = late;
+						return;
+					}
+					TMR0_RESTART(0x3ffffff);
+					wait = time;
+				} while (gstep < plan.n);
+				while (R32_TMR0_COUNT < wait)
+					;
+			}
+			R32_PA_DIR &= ~grey_mask[0];   // all LEDs off
+			R32_PB_DIR &= ~grey_mask[1];
+			TMR0_RESTART(plan.rest);
+			gstep = 0;
+			if (++gcol >= LED_COLS / 2) {
+				gcol = 0;
+				if (grey_swap) { // a new picture for the next sweep
+					grey_front = grey_swap - 1;
+					grey_swap = 0;
+				}
+			}
+			R32_PA_OUT = (R32_PA_OUT & ~grey_mask[0]) | grey_pin[gcol][0];
+			R32_PB_OUT = (R32_PB_OUT & ~grey_mask[1]) | grey_pin[gcol][1];
+			grey_plan(grey_fb[grey_front], LED_COLS, gcol, grey_pin, &plan);
 			return;
 		}
 		if (grey_timer) { // back from grey: the fixed 4 kHz tick again
 			grey_timer = 0;
-			gcol = gphase = 0;
 			i = 0;
 			TMR0_RESTART(LED_TICK);
 		}

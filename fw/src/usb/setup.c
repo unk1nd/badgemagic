@@ -6,8 +6,7 @@
 
 uint8_t *cfg_desc;
 
-// FIXME: here wasting 1KiB of ram
-void (*if_handlers[256])(USB_SETUP_REQ *request);
+void (*if_handlers[IF_HANDLERS])(USB_SETUP_REQ *request);
 void (*ep_handlers[7])();
 
 /* Configuration Descriptor template */
@@ -56,6 +55,8 @@ int ep_cb_register(int ep_num, void (*cb)())
 
 int if_cb_register(uint8_t if_num, void (*cb)(USB_SETUP_REQ *request))
 {
+	if (if_num >= IF_HANDLERS)
+		return -1;
 	if (if_handlers[if_num]) // already registered
 		return -1;
 

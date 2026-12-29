@@ -76,6 +76,19 @@ static uint32_t fx_exp2(int l)
 	return -ip > 31 ? 0 : m >> -ip;
 }
 
+/* The display has 64 levels. A scene that needs them (soft shades) sets "fine"
+ * and writes 0 .. 63 into its picture; all others write 0 .. 15, and finish()
+ * spreads those over the 64. Lights given to plot(), dot(), line(), disc(),
+ * sparks() ... are 0 .. 15 in both cases; those with an f take what the
+ * picture holds. */
+static uint8_t fine;
+#define TOP (fine ? 63 : 15)      // full light in the picture being drawn
+
+static inline __attribute__((always_inline)) int lev(int l)
+{
+	return fine ? l * 21 / 5 : l;
+}
+
 static const uint8_t *img(int i, int *w, int *h)
 {
 	const uint8_t *e = sc + 4 + i * 4;
@@ -113,7 +126,7 @@ int fx_init(const uint8_t *scene, uint32_t len)
 				|| s[0] == K_ERUPT || s[0] == K_SNOW || s[0] == K_DRAW
 				|| s[0] == K_STAGE || s[0] == K_STORY) && s[1] >= scene[0])
 			return -1;
-		if ((s[0] == K_STORY && s[12] > 13) || (s[0] == K_SHOW && (s[12] >= 79 || (s[12] >= 41 && s[12] <= 42 && s[1] >= scene[0]))))
+		if ((s[0] == K_STORY && s[12] > 13) || (s[0] == K_SHOW && (s[12] >= 80 || (s[12] >= 41 && s[12] <= 42 && s[1] >= scene[0]))))
 			return -1;
 		if (s[0] == K_WALK) { // needs its frames for the walk, standing and eyes shut
 			const uint8_t *e = scene + 4 + s[1] * 4;
@@ -513,15 +526,20 @@ static void burst(const uint8_t *d, int w, int h, uint32_t t, uint32_t dur, uint
 	}
 }
 
-static void plot(uint8_t *out, int x, int y, int l)
+static void plotf(uint8_t *out, int x, int y, int l)
 {
 	if ((unsigned)x < FX_W && (unsigned)y < FX_H && out[y * FX_W + x] < l)
 		out[y * FX_W + x] = l;
 }
 
+static void plot(uint8_t *out, int x, int y, int l)
+{
+	plotf(out, x, y, lev(l));
+}
+
 /* A line between two points given in 1/16 LED, with the light l. Where it
  * runs between two LEDs both get their share, so it has no steps. */
-static void line(uint8_t *out, int x0, int y0, int x1, int y1, int l)
+static void linef(uint8_t *out, int x0, int y0, int x1, int y1, int l)
 {
 	x0 -= 8, y0 -= 8, x1 -= 8, y1 -= 8; // the LEDs' middles at whole numbers
 	int dx = x1 - x0, dy = y1 - y0, t;
@@ -541,13 +559,18 @@ static void line(uint8_t *out, int x0, int y0, int x1, int y1, int l)
 		int yi = y >> 4, f = y & 15;
 		int a = (l * (16 - f) + 8) >> 4, b = (l * f + 8) >> 4;
 		if (steep) {
-			plot(out, yi, x, a);
-			plot(out, yi + 1, x, b);
+			plotf(out, yi, x, a);
+			plotf(out, yi + 1, x, b);
 		} else {
-			plot(out, x, yi, a);
-			plot(out, x, yi + 1, b);
+			plotf(out, x, yi, a);
+			plotf(out, x, yi + 1, b);
 		}
 	}
+}
+
+static void line(uint8_t *out, int x0, int y0, int x1, int y1, int l)
+{
+	linef(out, x0, y0, x1, y1, lev(l));
 }
 
 /* A cube of wire, half an edge h (1/16 LED) long, turned by ax, ay, az
@@ -585,14 +608,19 @@ static void cube(uint8_t *out, int cx, int ax, int ay, int az, int h, int level)
 
 /* A point of light l at (x, y) in 1/16 LED, shared between the four LEDs
  * around it, so that slow points glide instead of jumping. */
-static void dot(uint8_t *out, int x, int y, int l)
+static void dotf(uint8_t *out, int x, int y, int l)
 {
 	x -= 8, y -= 8; // the LEDs' middles at whole numbers
 	int xi = x >> 4, yi = y >> 4, fx = x & 15, fy = y & 15;
-	plot(out, xi, yi, (l * (16 - fx) * (16 - fy) + 128) >> 8);
-	plot(out, xi + 1, yi, (l * fx * (16 - fy) + 128) >> 8);
-	plot(out, xi, yi + 1, (l * (16 - fx) * fy + 128) >> 8);
-	plot(out, xi + 1, yi + 1, (l * fx * fy + 128) >> 8);
+	plotf(out, xi, yi, (l * (16 - fx) * (16 - fy) + 128) >> 8);
+	plotf(out, xi + 1, yi, (l * fx * (16 - fy) + 128) >> 8);
+	plotf(out, xi, yi + 1, (l * (16 - fx) * fy + 128) >> 8);
+	plotf(out, xi + 1, yi + 1, (l * fx * fy + 128) >> 8);
+}
+
+static void dot(uint8_t *out, int x, int y, int l)
+{
+	dotf(out, x, y, lev(l));
 }
 
 /* The picture in the middle of the display, over what is there already;
@@ -605,7 +633,7 @@ static void put(const uint8_t *d, int w, int h, int upto, uint8_t *out)
 		for (int x = 0; x < w && x < upto; x++) {
 			int l = pix(d, w, x, y);
 			if (l && (unsigned)(x + ox) < FX_W && (unsigned)(y + oy) < FX_H)
-				out[(y + oy) * FX_W + x + ox] = l;
+				out[(y + oy) * FX_W + x + ox] = lev(l);
 		}
 	}
 }
@@ -836,7 +864,7 @@ static void bg_vortex(uint32_t t, int level, uint8_t *out)
 		int l = s <= 0 ? 0 : (s * level) >> 14;
 		if (polar_r[i] < 24) // a dark eye
 			l = (l * polar_r[i]) / 24;
-		out[i] = l > 15 ? 15 : l;
+		out[i] = l > level ? level : l;
 	}
 }
 
@@ -947,7 +975,7 @@ static void bg_warp(uint32_t t, int level, uint8_t *out)
 		int x = FX_W * 8 + dx * 64 / z, y = FX_H * 8 + dy * 64 / z;
 		if (x < -300 || x > FX_W * 16 + 300 || y < -300 || y > FX_H * 16 + 300)
 			continue;
-		line(out, FX_W * 8 + dx * 64 / z1, FX_H * 8 + dy * 64 / z1, x, y, l > level ? level : l < 1 ? 1 : l);
+		linef(out, FX_W * 8 + dx * 64 / z1, FX_H * 8 + dy * 64 / z1, x, y, l > level ? level : l < 1 ? 1 : l);
 	}
 }
 
@@ -965,9 +993,9 @@ static void bg_storm(uint32_t t, int level, uint8_t *out)
 			jump = hash32(jump);
 			int nx = x + 40 + (jump & 63), ny = y + (int)((jump >> 6) & 127) - 63;
 			ny = ny < 0 ? -ny : ny > FX_H * 16 ? 2 * FX_H * 16 - ny : ny;
-			line(out, x, y, nx, ny, l);
+			linef(out, x, y, nx, ny, l);
 			if (((jump >> 14) & 3) == 0) // a fork that dies out
-				line(out, nx, ny, nx + 50, ny + (int)((jump >> 16) & 127) - 63, l / 2);
+				linef(out, nx, ny, nx + 50, ny + (int)((jump >> 16) & 127) - 63, l / 2);
 			x = nx, y = ny;
 		}
 	}
@@ -984,7 +1012,7 @@ static void bg_rain(uint32_t t, int level, uint8_t *out)
 			int l = k ? level * (tail - k + 1) * 5 / ((tail + 1) * 8) : level;
 			if (k && (hash32(x * 64 + head - k + t / 110 * 4096) & 3) == 0)
 				l /= 3;
-			plot(out, x, head - k, l);
+			plotf(out, x, head - k, l);
 		}
 	}
 }
@@ -1018,7 +1046,7 @@ static void pop(const uint8_t *d, int w, int h, const uint8_t *eyes, int laser, 
 		for (int x = 0; x < fw; x++) {
 			int l = pix(d, w, f * fw + x, y), px = ox + x, py = oy + y + down;
 			if (l && (unsigned)px < FX_W && (unsigned)py < FX_H)
-				front[py * FX_W + px] = fire ? (l + 2) / 3 : l; // darker, so that the eyes blaze
+				front[py * FX_W + px] = lev(fire ? (l + 2) / 3 : l); // darker, so that the eyes blaze
 		}
 	}
 	if (!fire)
@@ -1061,7 +1089,7 @@ static void wave_front(const uint8_t *d, int w, int h, uint32_t t, uint8_t *fron
 		int b = v >= 1 && v <= h ? pix(d, w, x, v - 1) : 0;
 		for (int y = 0; y < FX_H; y++, v++) {
 			int a = v >= 0 && v < h ? pix(d, w, x, v) : 0;
-			front[y * FX_W + x + ox] = (a * (16 - fr) + b * fr + 8) >> 4;
+			front[y * FX_W + x + ox] = (lev(a * (16 - fr) + b * fr) + 8) >> 4;
 			b = a;
 		}
 	}
@@ -1106,10 +1134,10 @@ static void piece(const uint8_t *d, int w, int h, int x0, int x1, int y0, int y1
 		int v = -oy - (off >> 4), b = v > y0 && v <= y1 ? pix(d, w, x, v - 1) : 0;
 		for (int y = 0; y < FX_H; y++, v++) {
 			int a = v >= y0 && v < y1 ? pix(d, w, x, v) : 0;
-			int l = ((a * (16 - fr) + b * fr) * gain + 128) >> 8;
+			int l = (lev((a * (16 - fr) + b * fr) * gain) + 128) >> 8;
 			b = a;
 			if (l > front[y * FX_W + x + ox])
-				front[y * FX_W + x + ox] = l > 15 ? 15 : l;
+				front[y * FX_W + x + ox] = l > TOP ? TOP : l;
 		}
 	}
 }
@@ -1174,8 +1202,8 @@ static void slam(const uint8_t *d, int w, int h, uint32_t now, uint32_t dur, uin
 			for (int k = -3; k <= 3; k++) {
 				int x = g + k - y / 2 + 5;
 				uint8_t *q = front + y * FX_W + x;
-				if ((unsigned)x < FX_W && *q > 6)
-					*q = k == -3 || k == 3 ? 12 : 15;
+				if ((unsigned)x < FX_W && *q > lev(6))
+					*q = lev(k == -3 || k == 3 ? 12 : 15);
 			}
 	}
 }
@@ -1211,7 +1239,7 @@ static void neon(const uint8_t *d, int w, int h, uint32_t now, uint32_t dur, uin
 	if (n && t < cut) // drops of fire from the one that buzzes
 		sparks(ox + b[n - 1] - 2, 8, 4, t % 560, burst_seed + 80 + t / 560, beams);
 	if (t >= back && t < back + 70)
-		memset(beams, 9, FX_W * FX_H);
+		memset(beams, lev(9), FX_W * FX_H);
 }
 
 /* A beam cuts the word in two from left to right; the halves slide apart,
@@ -1265,7 +1293,7 @@ static void slice(const uint8_t *d, int w, int h, uint32_t now, uint32_t dur, ui
 			sparks(4 + k * 9, oy + mid, 7, t - 3020, burst_seed + k, beams);
 }
 
-/* The front over the background. The eye sees half the light as much more
+/* All three in 64 levels, only "level" is 0 .. 15. The front over the background. The eye sees half the light as much more
  * than half as bright, so the background is squared on its way down to
  * "level": its dark parts get really dark. Right beside a lit LED of the
  * front it goes out, so that the front stays readable. beams, if given, lie
@@ -1273,21 +1301,20 @@ static void slice(const uint8_t *d, int w, int h, uint32_t now, uint32_t dur, ui
 FX_RAM
 static void compose(const uint8_t *front, const uint8_t *beams, int level, uint8_t *out)
 {
-	uint8_t lut[16], near[FX_W * FX_H];
-	for (int v = 0; v < 16; v++)
-		lut[v] = (level * v * v + 112) / 225;
+	uint8_t near[FX_W * FX_H];
+	int part = level * 273;                                // of 1 << 12: 15 = all of it
 	for (int y = 0; y < FX_H; y++) { // is this LED or the one left or right of it lit?
 		const uint8_t *f = front + y * FX_W;
-		int a = 0, b = f[0] > 1;
+		int a = 0, b = f[0] > 4;
 		for (int x = 0; x < FX_W; x++) {
-			int c = x + 1 < FX_W ? f[x + 1] > 1 : 0;
+			int c = x + 1 < FX_W ? f[x + 1] > 4 : 0;
 			near[y * FX_W + x] = a | b | c;
 			a = b, b = c;
 		}
 	}
 	for (int i = 0; i < FX_W * FX_H; i++) {
 		int n = near[i] | (i >= FX_W ? near[i - FX_W] : 0) | (i < FX_W * (FX_H - 1) ? near[i + FX_W] : 0);
-		int l = front[i], b = n ? 0 : lut[out[i]];
+		int l = front[i], b = n ? 0 : (out[i] * part + 2048) >> 12;
 		if (b > l)
 			l = b;
 		if (beams && beams[i] > l)
@@ -1296,10 +1323,27 @@ static void compose(const uint8_t *front, const uint8_t *beams, int level, uint8
 	}
 }
 
+/* Raises the middle levels by up to n, and leaves black and full light as they
+ * are: for scenes drawn before the levels were spaced for the eye (greycal.h).
+ * Every picture ends here, in 64 levels. */
+FX_RAM
+static void finish(int n, uint8_t *out)
+{
+	uint8_t lut[64];
+	int coarse = !fine;
+	for (int v = 0; v < 64; v++) {
+		int f = coarse ? (v > 15 ? 63 : v * 21 / 5) : v;
+		lut[v] = f + (n * f * (63 - f) + 118) / 236;
+	}
+	for (uint8_t *end = out + FX_W * FX_H; out < end; out++)
+		*out = lut[*out & 63];
+}
+
 static void stage(const uint8_t *st, const uint8_t *d, int w, int h, uint32_t t, uint32_t dur, uint8_t *out)
 {
 	uint8_t *front = scratch.bytes[0], *beams = scratch.bytes[1];
-	const int level = 15; // drawn at full light; compose() brings it down
+	const int level = 63; // drawn at full light; compose() brings it down
+	fine = 1;
 	uint32_t bt = t * (st[14] ? st[14] : 8) >> 3;
 
 	if (!polar_ok)
@@ -1363,7 +1407,7 @@ static void stamp(const uint8_t *d, int w, int h, int fw, int f, int x0, int y0,
 		for (int x = 0; x < fw; x++) {
 			int l = pix(d, w, f * fw + x, y);
 			if (l && (unsigned)(x + x0) < FX_W)
-				out[py * FX_W + x + x0] = l;
+				out[py * FX_W + x + x0] = lev(l);
 		}
 	}
 }
@@ -1380,6 +1424,7 @@ static void laser_dot(const uint8_t *d, int w, int h, int t, uint8_t *out)
 {
 	static const uint8_t way[][2] = { { 3, 3 }, { 40, 2 }, { 37, 8 }, { 6, 8 }, { 22, 1 }, { 41, 6 }, { 3, 1 }, { 4, 8 } };
 	int fw = w / 2, hx = (FX_W - fw) / 2, down, shut, on = t >= 700, x = 4, y = 8;
+	fine = 1;
 
 	if (t < 3900) { // it jumps about, the eyes follow
 		int k = t < 700 ? 0 : (t - 700) / 400, u = t < 700 ? 0 : (t - 700) % 400;
@@ -1453,8 +1498,8 @@ static void enlarge(const uint8_t *d, int w, int h, int fw, int f, int ax, int a
 				if (u >= 0 && v >= 0 && u < fw * 16 && v < h * 16)
 					sum += pix(d, w, f * fw + (u >> 4), v >> 4);
 			}
-			int l = (sum * gain + 32) >> 6;
-			l = l > 15 ? 15 : l;
+			int l = (lev(sum * gain) + 32) >> 6;
+			l = l > TOP ? TOP : l;
 			if (l > out[y * FX_W + x])
 				out[y * FX_W + x] = l;
 		}
@@ -1579,6 +1624,7 @@ static void pulse(const uint8_t *d, int w, int h, int t, uint8_t *out)
 	int still = t >= STOP && t < SHOCK, per = t < SHOCK ? 800 : 450;
 	int since = still ? t - STOP : ((head + WIDE - 12) % WIDE) * per / WIDE; // ms since the last thump
 	int scale = 205, gain = 7;
+	fine = 1;
 
 	if (still)
 		gain = go(since, 0, 700, 7, 2), scale = go(since, 0, 700, 205, 180);
@@ -1599,11 +1645,11 @@ static void pulse(const uint8_t *d, int w, int h, int t, uint8_t *out)
 				b = n % WIDE ? monitor((n % WIDE - 1) * 256 / WIDE) : 0;
 			}
 			int ya = (6 * 16 + 8 + a) >> 4, yb = (6 * 16 + 8 + b) >> 4, left = WIDE - 2 - k;
-			int l = k < 2 ? 15 : left * left * 14 / ((WIDE - 2) * (WIDE - 2));
+			int l = k < 2 ? 63 : left * left * 59 / ((WIDE - 2) * (WIDE - 2));
 			if (yb > ya + 1) yb--;                // no corner twice
 			else if (yb < ya - 1) yb++;
 			for (int y = ya < yb ? ya : yb; y <= (ya < yb ? yb : ya); y++)
-				plot(out, x, y, l);
+				plotf(out, x, y, l);
 			if (!k) {
 				plot(out, x, ya - 1, 9);
 				plot(out, x, ya + 1, 9);
@@ -1612,7 +1658,7 @@ static void pulse(const uint8_t *d, int w, int h, int t, uint8_t *out)
 	}
 	enlarge(d, w, h, w, 0, w * 8, h * 8, cx, FX_H * 8, scale, gain, out);
 	if (t >= SHOCK && t < SHOCK + 70)
-		memset(out, 11, FX_W * FX_H);
+		memset(out, lev(11), FX_W * FX_H);
 	for (int k = 0; k < 4; k++)
 		sparks(3 + k * 3, 5, 6, t - SHOCK, burst_seed + k, out);
 }
@@ -1666,12 +1712,12 @@ static void cloth_points(const uint8_t *d, int w, int h, int mu, int mv, int far
 					if (uk >= 0 && vk >= 0 && uk < until && (uk >> 8) < w && (vk >> 8) < h)
 						l += pix(d, w, uk >> 8, vk >> 8);
 				}
-				sum[x] += l * (16 + (slope >> 14));
+				sum[x] += l * (256 + (slope >> 10));
 			}
 		}
 		for (int x = 0; x < FX_W; x++) {
-			int l = ((sum[x] >> 2) * gain + 128) >> 8;
-			out[y * FX_W + x] = l > 15 ? 15 : l;
+			int l = (lev((sum[x] >> 6) * gain) + 128) >> 8;
+			out[y * FX_W + x] = l > TOP ? TOP : l;
 		}
 	}
 }
@@ -1680,6 +1726,7 @@ static void cloth_points(const uint8_t *d, int w, int h, int mu, int mv, int far
 static void cloth(const uint8_t *d, int w, int h, uint32_t now, uint32_t dur, uint8_t *out)
 {
 	int t = (int)now, q = (int)(((uint64_t)now << 10) / dur); // q: 1024 = the whole step
+	fine = 1;
 	int far = 3900 + ((fx_sin(q - 256) + 16384) * 1700 >> 15);
 	int mu = w * 256 * 36 / 100 + (fx_sin(q) * w * 20 >> 14);
 	int until = go(t, 0, 900, 0, w * 256), left = (int)dur - t;
@@ -1898,7 +1945,7 @@ static void turned(const uint8_t *d, int w, int h, int cx, int cy, int a, uint8_
 					sum += pix(d, w, u >> 4, v >> 4);
 			}
 			if (sum)
-				out[y * FX_W + x] = (sum + 2) >> 2;
+				out[y * FX_W + x] = (lev(sum) + 2) >> 2;
 		}
 }
 
@@ -1922,6 +1969,7 @@ static void longship(const uint8_t *d, int w, int h, int t, uint8_t *out)
 		if (t >= strike[k][0] && t < strike[k][0] + 380)
 			bolt = t - strike[k][0], bx = strike[k][1];
 	int lit = bolt >= 0 && bolt < 80;
+	fine = 1;
 	if (bolt >= 0)
 		for (int y = 0, x = bx, l = lit ? 15 : 12 - bolt / 32; y < 9 && l > 0; y++) {
 			x += (int)(hash32(burst_seed + bx * 16 + y) % 3) - 1;
@@ -1933,7 +1981,7 @@ static void longship(const uint8_t *d, int w, int h, int t, uint8_t *out)
 	for (int x = 0; x < FX_W; x++) { // the sea, dim, in front of the hull
 		int top = 9 * 16 + 8 + (fx_sin(x * 24 + wave) * rough * 3 / 4 >> 14), row = top >> 4;
 		for (int y = row < 0 ? 0 : row; y < FX_H; y++)
-			out[y * FX_W + x] = y == row ? (lit ? 10 : 4) : lit ? 3 : 0;
+			out[y * FX_W + x] = lev(y == row ? (lit ? 10 : 4) : lit ? 3 : 0);
 	}
 	if (t > 1500 && t < 6500 && (wave & 1023) > 300 && (wave & 1023) < 700) // spray when the bow comes down
 		for (int k = 0; k < 4; k++)
@@ -1972,8 +2020,8 @@ static void plate_points(const uint8_t *d, int far, int pitch, int yaw, int gain
 				}
 		}
 		for (int x = 0; x < FX_W; x++) {
-			int l = (sum[x] * gain + 64) >> 7;
-			out[y * FX_W + x] = l > 15 ? 15 : l;
+			int l = (lev(sum[x] * gain) + 64) >> 7;
+			out[y * FX_W + x] = l > TOP ? TOP : l;
 		}
 	}
 }
@@ -2000,8 +2048,8 @@ static void whole(const uint8_t *d, int w, int h, int t, int until, uint8_t *out
 	plate_points(near, 13700 - e * 26, 56 + e * 80 / 256, fx_sin(t / 3) * 45 >> 14, gain, out);
 	if (t < 70)
 		for (int i = 0; i < FX_W * FX_H; i++)
-			if (out[i] < 11)
-				out[i] = 11;
+			if (out[i] < lev(11))
+				out[i] = lev(11);
 	for (int k = 0; k < 4; k++)
 		sparks(16 + k * 4, 5, 7, t, burst_seed + 90 + k, out);
 }
@@ -2077,6 +2125,7 @@ static void poles(const uint8_t *d, int w, int h, int t, uint8_t *out)
 {
 	enum { END = 4700 };
 	int lx = 6, rx = FX_W - 7, lp, lm;
+	fine = 1;
 	if (t >= END) {
 		whole(d, w, h, t - END, 9000 - END, out);
 		return;
@@ -2283,11 +2332,96 @@ static void glitch(int strength, uint32_t now, uint8_t *out)
 			int v = (sx >= 0 && sx < FX_W) ? s[sx] : 0;
 			if (y == g_noise) {
 				uint32_t r = rnd_next() % 5;
-				v = r < 2 ? 0 : r == 2 ? 3 : r == 3 ? 8 : 15;
+				v = lev(r < 2 ? 0 : r == 2 ? 3 : r == 3 ? 8 : 15);
 			}
 			row[x] = v >> g_dim[y];
 		}
 		memcpy(out + y * FX_W, row, FX_W);
+	}
+}
+
+/* K_HINGE and K_SINE: apart from fx_frame(), as they need much of the stack */
+static __attribute__((noinline)) void swing_step(const uint8_t *st, const uint8_t *d, int w, int h, uint32_t t, uint32_t dur, uint8_t *out)
+{
+	if (st[0] == K_HINGE) {
+		/* the picture swings like a door about the upright line through
+		 * its middle: first its left side comes towards the viewer,
+		 * then its right side, st[14] times; what is nearer is larger
+		 * and brighter */
+		int16_t us[2 * FX_W], ks[2 * FX_W];
+		uint8_t sh[FX_W];
+		int amax = st[12] ? st[12] : 142, dq = (st[13] ? st[13] : 60) * 4; // viewer's distance, quarter LEDs
+		int zq = st[16] ? st[16] : 48, gain = st[18] ? st[18] : 16;
+		int th = (amax * fx_sin((int)((t * 1024 * (st[14] ? st[14] : 2)) / dur))) >> 14;
+		int sn = fx_sin(th), cs = fx_cos(th);
+		if (st[17]) { // lying down: first the top comes towards the viewer, then the bottom
+			for (int sy = 0; sy < 2 * FX_H; sy++) {
+				int ys = 2 * sy + 1 - 2 * FX_H;
+				int den = (dq * cs - ys * sn) >> 6;
+				us[sy] = -1;
+				ks[sy] = 0;
+				int k = 256;
+				if (den > 0) {
+					int v = (ys * dq * 256) / den;
+					k = ((dq + ((v * sn) >> 14)) * 256) / dq;
+					int pv = h * 8 + (v * 256) / zq;
+					if (v > -2000 && v < 2000 && pv >= 0 && pv < 32000 && k > 0 && k < 2048) {
+						us[sy] = pv;
+						ks[sy] = (k * 64) / zq;
+					}
+				}
+				if (sy & 1) {
+					int l = 13 - (((k - 256) * 24) >> 8);
+					l = l < 3 ? 3 : l > 16 ? 16 : l;
+					sh[sy >> 1] = (l * gain) >> 4;
+				}
+			}
+			hinge_rows(d, w, h, us, ks, sh, out);
+		} else {
+		for (int sx = 0; sx < 2 * FX_W; sx++) {
+			int xs = 2 * sx + 1 - 2 * FX_W; // quarter LEDs from the middle
+			int den = (dq * cs - xs * sn) >> 6; // Q8
+			us[sx] = -1;
+			ks[sx] = 0;
+			int k = 256;
+			if (den > 0) {
+				int u = (xs * dq * 256) / den; // on the door, quarter LEDs
+				k = ((dq + ((u * sn) >> 14)) * 256) / dq; // 256 at the hinge, less when nearer
+				int pu = w * 8 + (u * 256) / zq;
+				if (u > -2000 && u < 2000 && pu >= 0 && pu < 32000 && k > 0) {
+					us[sx] = pu;
+					ks[sx] = (k * 64) / zq;
+				}
+			}
+			if (sx & 1) {
+				int l = 13 - (((k - 256) * 24) >> 8);
+				l = l < 3 ? 3 : l > 16 ? 16 : l;
+				sh[sx >> 1] = (l * gain) >> 4;
+			}
+		}
+		hinge_points(d, w, h, us, ks, 0, sh, out);
+		}
+	}
+	if (st[0] == K_SINE) {
+		/* the picture (a line of text) runs through from right to left
+		 * during the step, riding on a wave that runs along the display */
+		int16_t us[2 * FX_W], ks[2 * FX_W], vs[2 * FX_W];
+		uint8_t sh[FX_W];
+		int zq = st[16] ? st[16] : 45, gain = st[18] ? st[18] : 16;
+		int amp = st[12], wl = st[13] ? st[13] : 22, sp = st[14] ? st[14] : 8;
+		// way to go, 1/16 LED: the display's width and the picture's
+		int32_t p = (int32_t)(((uint64_t)t * (FX_W * 16 + (w * 16 * zq >> 6) + 16)) / dur);
+		int astep = (1024 << 8) / (wl * 4), a0 = (int)(t * sp >> 3);
+		for (int sx = 0; sx < 2 * FX_W; sx++) {
+			// 1/16 LED from the picture's left edge, then 1/16 pixel
+			int32_t u = ((2 * sx + 1) * 4 - (FX_W * 16 - p)) * 64 / zq;
+			us[sx] = u < 0 || u > 32000 ? -1 : u;
+			ks[sx] = 16384 / zq;
+			int off = (amp * fx_sin(a0 + (((2 * sx + 1) * astep) >> 8))) >> 14; // 1/16 LED upwards
+			vs[sx] = h * 128 + off * 1024 / zq;
+			sh[sx >> 1] = gain;
+		}
+		hinge_points(d, w, h, us, ks, vs, sh, out);
 	}
 }
 
@@ -2324,6 +2458,7 @@ void fx_frame(uint32_t now, uint8_t *out)
 	int w, h;
 	const uint8_t *d = img(st[1], &w, &h);
 
+	fine = 0;
 	if (st[0] == K_BURST) {
 		burst(d, w, h, t, dur, out);
 	} else if (st[0] == K_VIEW) {
@@ -2431,86 +2566,8 @@ void fx_frame(uint32_t now, uint8_t *out)
 		int wd = st[12] ? st[12] : 6;
 		moire_points(c1x, c1y, c2x, c2y, 256 / wd, st[13] > 15 ? 15 : st[13], out);
 	}
-	if (st[0] == K_HINGE) {
-		/* the picture swings like a door about the upright line through
-		 * its middle: first its left side comes towards the viewer,
-		 * then its right side, st[14] times; what is nearer is larger
-		 * and brighter */
-		int16_t us[2 * FX_W], ks[2 * FX_W];
-		uint8_t sh[FX_W];
-		int amax = st[12] ? st[12] : 142, dq = (st[13] ? st[13] : 60) * 4; // viewer's distance, quarter LEDs
-		int zq = st[16] ? st[16] : 48, gain = st[18] ? st[18] : 16;
-		int th = (amax * fx_sin((int)((t * 1024 * (st[14] ? st[14] : 2)) / dur))) >> 14;
-		int sn = fx_sin(th), cs = fx_cos(th);
-		if (st[17]) { // lying down: first the top comes towards the viewer, then the bottom
-			for (int sy = 0; sy < 2 * FX_H; sy++) {
-				int ys = 2 * sy + 1 - 2 * FX_H;
-				int den = (dq * cs - ys * sn) >> 6;
-				us[sy] = -1;
-				ks[sy] = 0;
-				int k = 256;
-				if (den > 0) {
-					int v = (ys * dq * 256) / den;
-					k = ((dq + ((v * sn) >> 14)) * 256) / dq;
-					int pv = h * 8 + (v * 256) / zq;
-					if (v > -2000 && v < 2000 && pv >= 0 && pv < 32000 && k > 0 && k < 2048) {
-						us[sy] = pv;
-						ks[sy] = (k * 64) / zq;
-					}
-				}
-				if (sy & 1) {
-					int l = 13 - (((k - 256) * 24) >> 8);
-					l = l < 3 ? 3 : l > 16 ? 16 : l;
-					sh[sy >> 1] = (l * gain) >> 4;
-				}
-			}
-			hinge_rows(d, w, h, us, ks, sh, out);
-		} else {
-		for (int sx = 0; sx < 2 * FX_W; sx++) {
-			int xs = 2 * sx + 1 - 2 * FX_W; // quarter LEDs from the middle
-			int den = (dq * cs - xs * sn) >> 6; // Q8
-			us[sx] = -1;
-			ks[sx] = 0;
-			int k = 256;
-			if (den > 0) {
-				int u = (xs * dq * 256) / den; // on the door, quarter LEDs
-				k = ((dq + ((u * sn) >> 14)) * 256) / dq; // 256 at the hinge, less when nearer
-				int pu = w * 8 + (u * 256) / zq;
-				if (u > -2000 && u < 2000 && pu >= 0 && pu < 32000 && k > 0) {
-					us[sx] = pu;
-					ks[sx] = (k * 64) / zq;
-				}
-			}
-			if (sx & 1) {
-				int l = 13 - (((k - 256) * 24) >> 8);
-				l = l < 3 ? 3 : l > 16 ? 16 : l;
-				sh[sx >> 1] = (l * gain) >> 4;
-			}
-		}
-		hinge_points(d, w, h, us, ks, 0, sh, out);
-		}
-	}
-	if (st[0] == K_SINE) {
-		/* the picture (a line of text) runs through from right to left
-		 * during the step, riding on a wave that runs along the display */
-		int16_t us[2 * FX_W], ks[2 * FX_W], vs[2 * FX_W];
-		uint8_t sh[FX_W];
-		int zq = st[16] ? st[16] : 45, gain = st[18] ? st[18] : 16;
-		int amp = st[12], wl = st[13] ? st[13] : 22, sp = st[14] ? st[14] : 8;
-		// way to go, 1/16 LED: the display's width and the picture's
-		int32_t p = (int32_t)(((uint64_t)t * (FX_W * 16 + (w * 16 * zq >> 6) + 16)) / dur);
-		int astep = (1024 << 8) / (wl * 4), a0 = (int)(t * sp >> 3);
-		for (int sx = 0; sx < 2 * FX_W; sx++) {
-			// 1/16 LED from the picture's left edge, then 1/16 pixel
-			int32_t u = ((2 * sx + 1) * 4 - (FX_W * 16 - p)) * 64 / zq;
-			us[sx] = u < 0 || u > 32000 ? -1 : u;
-			ks[sx] = 16384 / zq;
-			int off = (amp * fx_sin(a0 + (((2 * sx + 1) * astep) >> 8))) >> 14; // 1/16 LED upwards
-			vs[sx] = h * 128 + off * 1024 / zq;
-			sh[sx >> 1] = gain;
-		}
-		hinge_points(d, w, h, us, ks, vs, sh, out);
-	}
+	if (st[0] == K_HINGE || st[0] == K_SINE)
+		swing_step(st, d, w, h, t, dur, out);
 	if (st[0] == K_WAVE) {
 		int cell = st[12] ? st[12] : 8, sp = st[14] ? st[14] : 8;
 		wave_points(256 / cell, st[16], (int)(t * sp >> 3), (int)(t * sp >> 9),
@@ -2663,8 +2720,10 @@ void fx_frame(uint32_t now, uint8_t *out)
 				 * pattern underneath runs on across the picture */
 				if ((st[15] & F_THROUGH) && l > 1 && !*q)
 					l = l > 8 ? l - 6 : 2;
-				*q = l;
+				*q = lev(l);
 			}
 		}
 	}
+	int up = st[0] >= K_STAGE && st[0] <= K_SHOW ? st[8] : 0;
+	finish(up > 3 ? 3 : up, out);
 }

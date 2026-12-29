@@ -72,13 +72,13 @@ static void quad(const int16_t (*c)[2], int l, int ox, int oy, uint8_t *im)
 	}
 }
 
-/* adds one look to the sum; how often an LED was hit goes above its level in out */
+/* adds one look to the sum; how often an LED was hit goes above its level (halved) in out */
 FX_RAM
 static void gather(const uint8_t *im, uint8_t *sum, uint8_t *out)
 {
 	for (const uint8_t *end = im + FX_W * FX_H; im < end; im++, sum++, out++)
 		if (*im)
-			*sum += *im, *out += 16;
+			*sum += *im, *out += 32;
 }
 
 /* the mean of the four looks, over what was there, which is dark close by */
@@ -87,10 +87,10 @@ static void settle(uint8_t *im, const uint8_t *sum, uint8_t *out)
 {
 	for (int y = 0, i = 0; y < FX_H; y++)
 		for (int x = 0; x < FX_W; x++, i++) {
-			int o = out[i], hit = o >> 4, l = o & 15, by = o;
+			int o = out[i], hit = o >> 5, l = (o & 31) * 2, by = o;
 			if (o) {
 				by |= (x ? out[i - 1] : 0) | (x < FX_W - 1 ? out[i + 1] : 0) | (y ? out[i - FX_W] : 0) | (y < FX_H - 1 ? out[i + FX_W] : 0);
-				o = (sum[i] + (by >> 4 ? l >> 2 : l) * (4 - hit) + 2) >> 2;
+				o = (sum[i] + (by >> 5 ? l >> 2 : l) * (4 - hit) + 2) >> 2;
 			}
 			im[i] = o;
 		}
@@ -98,13 +98,15 @@ static void settle(uint8_t *im, const uint8_t *sum, uint8_t *out)
 		out[i] = im[i];
 }
 
-/* Draws it over what is in out, with a dark line around it. Each LED looks in four places. */
+/* Draws it over what is in out (in 64 levels: set fine), with a dark line around it. Each LED looks in four places. */
 static void logo_solid(const struct pose *p, uint8_t *out)
 {
 	struct { int16_t at[4][2], rank; uint8_t l; } face[BEAMS * (4 + PARTS)];
 	uint8_t *im = scratch.bytes[0], *sum = scratch.bytes[1], order[BEAMS * (4 + PARTS)];
 	int m[9], n = 0;
 	scratch_logo = 0;
+	for (int i = 0; i < FX_W * FX_H; i++)
+		out[i] >>= 1;                                  // makes room for the count of hits
 	mat(p->yaw, p->pitch, p->roll, m);
 	for (int b = 0; b < BEAMS; b++) {
 		int at[8][3], px[8][2], own[9], loose = p->loose[b], away[3] = { 0, 0, 0 }, mid[3] = { 0, 0, 0 }, far = 0;
@@ -156,7 +158,7 @@ static void logo_solid(const struct pose *p, uint8_t *out)
 				int all = l + (f < 4 ? (p->glow[b][0] + p->glow[b][1] + p->glow[b][2]) : p->glow[b][k] * 16);
 				if (b == 4 && f > 3)
 					all += 24 * p->gain >> 8;      // the floor is white, the M is green
-				face[n].l = all > 240 ? 15 : all < 16 ? 1 : all >> 4;
+				face[n].l = all > 240 ? 63 : all < 16 ? 4 : all * 67 >> 8;
 				// fronts hide all that is in its place; what is loose goes by its distance
 				face[n].rank = (far >> 3) - (loose || f < 4 ? 0 : 16000);
 			}
@@ -195,6 +197,7 @@ static void gleam(struct pose *p, int at, int l)
 static void l_turn(int t, int sky, uint8_t *out)
 {
 	struct pose p = { 0 };
+	fine = 1;
 	int in = ease(t, 0, 2400), near = ease(t, 4600, 5700) - ease(t, 7300, 8300), spin = ease(t, 8300, 10000);
 	if (sky)
 		stars(12, 811, t, out), curtains(t, t < 1500 ? t * 256 / 1500 : t > 10300 ? (11000 - t) * 256 / 700 : 256, 0, out);
@@ -217,6 +220,7 @@ static void l_turn(int t, int sky, uint8_t *out)
 static void l_build(int t, uint8_t *out)
 {
 	struct pose p = { 0 };
+	fine = 1;
 	enum { FLOOR = 3700, OFF = 8900 };
 	static const uint8_t foot[5][2] = { { 13, 9 }, { 19, 4 }, { 23, 6 }, { 28, 2 }, { 22, 9 } };
 	int quake = 0;
@@ -256,6 +260,7 @@ static void l_storm(int t, uint8_t *out)
 	static const uint16_t hit[3] = { 1500, 4300, 7000 };
 	enum { BIG = 78 };
 	struct pose p = { 0 };
+	fine = 1;
 	int age = 9999, which = 0;
 	for (int k = 0; k < 3; k++)
 		if (t >= hit[k])
@@ -296,6 +301,7 @@ static void l_orbit(int t, uint8_t *out)
 {
 	enum { TAIL = 15 };
 	struct pose p = { 0 };
+	fine = 1;
 	stars(14, 402, t, out);
 	p.yaw = fx_sin(t / 10) * 100 >> 14, p.pitch = 12 + (fx_sin(t / 8 + 200) * 35 >> 14);
 	p.size = LIFE_SIZE, p.cx = 352, p.cy = 90, p.gain = 105 + (ease(t, 8200, 9000) * 151 >> 8);

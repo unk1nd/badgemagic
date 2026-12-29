@@ -73,9 +73,10 @@ Script lines (# starts a comment; times in ms):
         equalizer|kefrens|shadebobs|hyperspace|galaxy|ripples|tetris|pacman|
         fractal|blackhole|maze|saturn|life|trench|d20|fourier|temp|
         logo_signal|logo_valley|logo_volcano|logo_lights|logo_aurora|logo_door|logo_zoom|logo_rings|
-        logo_snow|logo_cross|logo_wave|logo_spark|logo_signal2|logo_3d_turn|logo_3d_build|logo_3d_storm|logo_3d_orbit|logo_3d_clean|40c3_... MS [add=N] [name=PICTURE]
+        logo_snow|logo_cross|logo_wave|logo_spark|logo_signal2|logo_3d_turn|logo_3d_build|logo_3d_storm|logo_3d_orbit|logo_3d_clean|link|40c3_... MS [add=N] [name=PICTURE]
                                       a scene that needs no picture (fw/src/fx_scenes.h); temp shows
                                       the temperature of the badge's chip, plus N degrees
+  stage, act and story take [lift=0..3]: raises the middle levels, black and full light stay
   story drawn|dot|skull|pulse|cloth|eye|sabers|dragon|ship|
         gears|poles|closeup|blocks|stroll NAME MS
                                       a little story: a pen of light draws the picture, which then comes alive; a cat
@@ -83,8 +84,8 @@ Script lines (# starts a comment; times in ms):
                                       stops and is brought back; the picture is a cloth in the wind, seen from above;
                                       an eye sees the picture; two sabers of light (the picture: their hilt); a dragon
                                       breathes fire; a longship rides out a storm; and three for
-                                      the logo of hackeriet.no;
-                                      blocks: the picture is stacked up, one block to each LED
+                                      the logo of hackeriet.no (gfx/hackeriet_make.py);
+                                      blocks: the picture is stacked up, one block to each LED (pictures: gfx/story_make.py)
                                       (land, erupt, snow, draw, walk, stage and story need firmware of 2026-12-29 17:00 or later)
 Any step with a picture also takes:
   tile=1       the picture repeats in every direction (its sides must be powers of two: 8, 16, 32 ...)
@@ -121,7 +122,14 @@ ACTS = ["wolf", "hammer", "pong", "snake", "alien", "bomb", "shark", "paw", "aur
 ACTS += ["40c3_" + n for n in ("cube eye kit rocket flip fire dust citizens bump"
                               " knot metaballs city morph balls glenz spheres sierpinski mandelbrot rule30 kaleido shadow"
                               " lorenz pendulum sorting plasmaball tesseract surface domino sunflower truchet").split()]
-ACTS += ["logo_signal2", "logo_3d_turn", "logo_3d_build", "logo_3d_storm", "logo_3d_orbit", "logo_3d_clean"]
+ACTS += ["logo_signal2", "logo_3d_turn", "logo_3d_build", "logo_3d_storm", "logo_3d_orbit", "logo_3d_clean", "link"]
+
+
+# Light of the levels 0..63 on the badge, full = 1020 (grey_light in fw/src/greycal.h): for previews
+LIGHT = [0, 5, 10, 14, 19, 24, 29, 34, 39, 46, 52, 59, 66, 74, 82, 91,
+         100, 110, 120, 130, 141, 152, 164, 176, 189, 202, 215, 229, 244, 258, 274, 289,
+         305, 322, 339, 356, 374, 392, 411, 430, 450, 470, 490, 511, 532, 554, 576, 599,
+         622, 646, 669, 694, 719, 744, 769, 796, 822, 849, 876, 904, 933, 961, 990, 1020]
 
 
 def lz(z):
@@ -144,6 +152,7 @@ def build(path):
         if not w:
             continue
         opt = dict(x.split("=", 1) for x in w[1:] if "=" in x)
+        lift = min(3, max(0, int(opt.get("lift", 0))))  # stage, story, act
         pos = [x for x in w[1:] if "=" not in x]
 
         def bad(msg):
@@ -254,7 +263,7 @@ def build(path):
                 bad(f"act is one of {', '.join(ACTS)}")
             if pos[0] in ("logo_wave", "logo_spark") and opt.get("name") not in images:
                 bad("this one needs name=PICTURE")
-            steps.append([17, images[opt["name"]][0] if "name" in opt else 0, int(pos[1]), 0, 0, 0, 0, ACTS.index(pos[0]), int(opt.get("add", 0)) & 255, 0, 0, 0, 16, 0, 0])
+            steps.append([17, images[opt["name"]][0] if "name" in opt else 0, int(pos[1]), 0, 0, lift, 0, ACTS.index(pos[0]), int(opt.get("add", 0)) & 255, 0, 0, 0, 16, 0, 0])
             continue
         if w[0] == "story":
             tales = ["drawn", "dot", "skull", "pulse", "cloth", "eye", "sabers", "dragon", "ship", "gears", "poles", "closeup", "blocks", "stroll"]
@@ -262,7 +271,7 @@ def build(path):
                 bad(f"story is one of {', '.join(tales)}")
             if pos[1] not in images:
                 bad(f"no image called {pos[1]}")
-            steps.append([16, images[pos[1]][0], int(pos[2]), 0, 0, 0, 0, tales.index(pos[0]), 0, 0, 0, 0, 16, 0, 0])
+            steps.append([16, images[pos[1]][0], int(pos[2]), 0, 0, lift, 0, tales.index(pos[0]), 0, 0, 0, 0, 16, 0, 0])
             continue
         if w[0] == "stage":
             if pos[0] not in images:
@@ -278,7 +287,7 @@ def build(path):
                     e = [int(x) for x in opt["eyes"].split(",")]
                 if images[pos[0]][1] % 4 or len(e) != 4 or not all(0 <= x < W for x in e):
                     bad("pop needs a strip of four heads, and eyes=X,Y,X,Y on the display")
-            steps.append([15, images[pos[0]][0], int(pos[1]), e[0] | e[1] << 8, e[2] | e[3] << 8, 0, 0, bgs.index(opt["bg"]), min(15, int(opt.get("level", 8))),
+            steps.append([15, images[pos[0]][0], int(pos[1]), e[0] | e[1] << 8, e[2] | e[3] << 8, lift, 0, bgs.index(opt["bg"]), min(15, int(opt.get("level", 8))),
                           max(1, min(255, round(float(opt.get("speed", 1)) * 8))), turns,
                           int(opt.get("glitch", 0)), fronts.index(opt.get("front", "still")), 0, 0])
             continue
@@ -421,6 +430,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("script", nargs="?")
     p.add_argument("--preview", metavar="GIF")
+    p.add_argument("--zoom", type=int, default=8, help="size of an LED in the preview, in pixels (8)")
     p.add_argument("--temp", type=int, default=24, help="what the temperature sensor says in the preview (24)")
     p.add_argument("--sheet", metavar="PNG", help="every Nth picture of the preview under each other")
     p.add_argument("--every", type=int, default=5)
@@ -439,9 +449,9 @@ def main():
         if a.preview or a.sheet:
             from PIL import Image
             pics = simulate(blob, a.fps, total / 1000, a.temp)
-            ims = [Image.frombytes("L", (W, H), bytes(round(255 * (v / 15) ** (1 / 2.2)) for v in f)) for f in pics]
+            ims = [Image.frombytes("L", (W, H), bytes(round(255 * (LIGHT[v] / 1020) ** (1 / 2.2)) for v in f)) for f in pics]
             if a.preview:
-                z = 8
+                z = a.zoom
                 big = [i.resize((W * z, H * z), Image.NEAREST) for i in ims]
                 big[0].save(a.preview, save_all=True, append_images=big[1:], duration=1000 // a.fps, loop=0)
                 print(f"{a.preview}: {len(ims)} pictures drawn by the engine's code at {a.fps} a second")

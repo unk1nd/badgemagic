@@ -228,6 +228,16 @@ void led_write2dcol(int dcol, uint16_t col1_val, uint16_t col2_val)
 	led_write2dcol_raw(dcol, combine_cols(col1_val, col2_val));
 }
 
+/* The 23 LED pins as masks for port A and B, for the grey display, which
+ * writes the ports itself (greycal.h) */
+void led_pin_masks(uint32_t pin[][2])
+{
+	for (int i = 0; i < LED_PINCOUNT; i++) {
+		pin[i][0] = led_pins[i].bank == &g_PinBanks.A ? led_pins[i].pin_mask : 0;
+		pin[i][1] = led_pins[i].bank == &g_PinBanks.B ? led_pins[i].pin_mask : 0;
+	}
+}
+
 void led_write2row_raw(int row, int which_half, uint32_t val)
 {
 	int on_count;

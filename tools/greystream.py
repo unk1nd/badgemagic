@@ -25,9 +25,13 @@ COMMIT, LEAVE, TEST, CLEAR = 1, 2, 4, 8
 PAIRS_PER_REPORT = 5
 
 
+# Light of the levels 0..15 on the badge, full = 255 (the firmware shows level l as l * 21 / 5 of its 64)
+LIGHT = [0, 5, 10, 18, 27, 38, 51, 66, 83, 102, 123, 145, 170, 196, 225, 255]
+
+
 def levels(im, gamma):
-    """PIL image -> 44 columns of 11 levels (0-15). Brightness is linear in the level, so gamma maps the
-    picture's grey values to what the eye expects."""
+    """PIL image -> 44 columns of 11 levels (0-15). gamma turns the picture's grey values into light;
+    each pixel gets the level whose light is nearest."""
     from PIL import Image
     g = im.convert("L")
     if g.size != (W, H):
@@ -37,7 +41,7 @@ def levels(im, gamma):
         g.paste(fit, ((W - fit.width) // 2, (H - fit.height) // 2))
     px = g.load()
     # a pixel that is not black keeps at least level 1, so a fade does not end early
-    return [[min(15, max(1, round(15 * (px[x, y] / 255) ** gamma))) if px[x, y] else 0 for y in range(H)]
+    return [[max(1, min(range(16), key=lambda v: abs(LIGHT[v] - 255 * (px[x, y] / 255) ** gamma))) if px[x, y] else 0 for y in range(H)]
             for x in range(W)]
 
 

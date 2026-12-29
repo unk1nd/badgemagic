@@ -57,7 +57,7 @@ static void disc(int cx, int cy, int r, int l, uint8_t *out)
 				continue;
 			int in = r + 8 - (int)root(q);
 			uint8_t *p = &out[y * FX_W + x];
-			*p = in >= 16 ? l : (l * in + *p * (16 - in) + 8) >> 4;
+			*p = in >= 16 ? lev(l) : (lev(l) * in + *p * (16 - in) + 8) >> 4;
 		}
 }
 
@@ -178,6 +178,7 @@ static int swing(int s, int n)
 
 static void box(int x0, int y0, int w, int h, int l, uint8_t *out)
 {
+	l = lev(l);
 	for (int y = y0; y < y0 + h; y++)
 		for (int x = x0; x < x0 + w; x++)
 			if ((unsigned)x < FX_W && (unsigned)y < FX_H)
@@ -322,12 +323,24 @@ static void s_bomb(int t, uint8_t *out)
 {
 	enum { LIT = 300, END = 4500, BANG = 5000 };
 	int bx = 37 * 16, by = 6 * 16;
+	fine = 1;
 	if (t < BANG) {
 		int at = go(t, LIT, END, 0, 31 * 16), fear = t > 3400 ? (t / 40) & 1 : 0;
 		for (int x = at; x < 32 * 16; x += 8)
 			dot(out, x, 88 - (fx_sin(x * 2) * 40 >> 14) * (31 * 16 - x) / (31 * 16), 4);
-		disc(bx + fear * 8, by, 70, 4, out);
-		disc(bx + fear * 8 - 26, by - 28, 17, 13, out);
+		disc(bx + fear * 8, by, 70, 1, out);           // its dark edge
+		for (int y = 0; y < FX_H; y++)                 // a ball of iron, lit from the upper left
+			for (int x = 30; x < FX_W; x++) {
+				int dx = x * 16 + 8 - bx - fear * 8, dy = y * 16 + 8 - by, q = 68 * 68 - dx * dx - dy * dy;
+				if (q <= 0)
+					continue;
+				int n = -dx * 26 - dy * 28 + (int)root(q) * 56, m;  // 1/68 of 68 at most: 4600
+				n = n < 0 ? 0 : n;
+				m = 5 + n * 23 / 4600;
+				if (n > 4150)                   // the lamp in it
+					m += (n - 4150) / 12;
+				out[y * FX_W + x] = m > 60 ? 60 : m;
+			}
 		box(31 + fear, 4, 2, 3, 7, out);
 		if (t < END) {
 			int y = 88 - (fx_sin(at * 2) * 40 >> 14) * (31 * 16 - at) / (31 * 16), x = at >> 4;
@@ -346,9 +359,9 @@ static void s_bomb(int t, uint8_t *out)
 			int in = front - r + (int)(hash32(y * 64 + x + u / 60 * 977) & 31) - 16;
 			if (in < 0)
 				continue;
-			int l = 16 - in / 14 - u / 220;
+			int l = 67 - in * 3 / 10 - u * 21 / 1100;
 			if (l > 0)
-				out[y * FX_W + x] = l > 15 ? 15 : l;
+				out[y * FX_W + x] = l > 63 ? 63 : l;
 		}
 	for (int k = 0; k < 40; k++) {                       // splinters
 		uint32_t q = hash32(burst_seed + k);
@@ -2102,8 +2115,9 @@ static void b_spark(const uint8_t *d, int w, int h, int t, uint8_t *out)
 
 #include "fx_40c3.h"
 #include "fx_logo3d.h"
+#include "fx_link.h"
 
-enum { SCENES = 79 };
+enum { SCENES = 80 };
 
 /* scene n; t runs from 0 to dur; add: degrees to correct the sensor by */
 static void show(int n, int add, const uint8_t *d, int w, int h, int t, int dur, uint8_t *out)
@@ -2164,6 +2178,7 @@ static void show(int n, int add, const uint8_t *d, int w, int h, int t, int dur,
 	case 75: l_build(t, out); break;
 	case 76: l_storm(t, out); break;
 	case 77: l_orbit(t, out); break;
+	case 79: link_show(t * 14200 / dur, out); break;
 	default: show_40c3(n, t, out);
 	}
 }

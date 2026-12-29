@@ -327,6 +327,7 @@ static void c_bump(int t, uint8_t *out)
 {
 	int lx = 352 + (fx_sin(t / 5) * 330 >> 14), ly = 88 + (fx_sin(t / 3 + 100) * 90 >> 14);
 	int8_t high[FX_H + 2][FX_W + 2];
+	fine = 1;
 	for (int y = 0; y < FX_H + 2; y++)
 		for (int x = 0; x < FX_W + 2; x++)
 			high[y][x] = c3_at(x - 2, y - 1) * 4 + c3_at(x - 3, y - 1) + c3_at(x - 1, y - 1) + c3_at(x - 2, y) + c3_at(x - 2, y - 2);
@@ -335,10 +336,11 @@ static void c_bump(int t, uint8_t *out)
 			int dx = lx - x * 16 - 8, dy = ly - y * 16 - 8, ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
 			int far = ax > ay ? ax + ay / 2 : ay + ax / 2, near = 256 - far * 2 / 3;
 			int sx = high[y + 1][x + 2] - high[y + 1][x], sy = high[y + 2][x + 1] - high[y][x + 1];
-			int l = high[y + 1][x + 1] > 4 ? 6 : 1;        // the letters stand out
 			near = near < 0 ? 0 : near;
-			l = l * (near + 90) / 160 - (sx * dx + sy * dy) * near / (far + 40) / 130;
-			out[y * FX_W + x] = l < 0 ? 0 : l > 15 ? 15 : l;
+			// the letters stand out; what is behind them only shows by the lamp
+			int l = high[y + 1][x + 1] > 4 ? (near + 90) * 63 / 400 : near > 90 ? (near - 90) / 20 : 0;
+			l -= (sx * dx + sy * dy) * near / (far + 40) / 31;
+			out[y * FX_W + x] = l < 0 ? 0 : l > 63 ? 63 : l;
 		}
 	fade_all(t, 7600, 8000, out);
 }

@@ -3,11 +3,11 @@
 My contribution to the showcase: a demo-scene firmware and a scene, UnkinD, for the 11 x 44 LED name badge sold as
 "magic badge" / "Badge Magic" (WCH CH582M chip).
 
-![UnkinD](gfx/unkind2_preview.gif)
+![UnkinD](gfx/unkind3_preview.gif)
 
-The badge draws everything itself, 76 pictures a second with 16 brightness levels per LED: a solid logo that turns, a
-neon sign in a thunderstorm, Froste the cat, the flag of Norway, a longship, a heart, a bomb and 40C3 pressed into
-metal. The scene is [gfx/unkind2.fx](gfx/unkind2.fx).
+The badge draws everything itself, 76 pictures a second with 64 brightness levels per LED: a solid logo that turns, a
+neon sign in a thunderstorm, Froste the cat, the flag of Norway, a longship, a heart, a bomb, 40C3 pressed into
+metal, and at the end the address of this page. The scene is [gfx/unkind3.fx](gfx/unkind3.fx).
 
 It is based on [xecaz/badge.magic.xecaz](https://github.com/xecaz/badge.magic.xecaz), which is a fork of
 [FOSSASIA's Badge Magic firmware](https://github.com/fossasia/badgemagic-firmware) (Apache 2.0). Their full history is
@@ -25,21 +25,55 @@ this at your own risk.
   picture in front of a moving background such as a storm, fire or a vortex), `story` (a picture that comes alive, such as
   a flag in the wind) and `act` (scenes drawn entirely by code, such as solid 3D shapes). There are also smaller ones:
   `land`, `erupt`, `snow`, `draw` and `walk`.
-- **Its own shading.** The 16 brightness levels are the same as xecaz's, but the new effects shade with them
-  differently: solid shapes are lit from one side, far parts are dimmer, backgrounds are pushed down and go dark right
-  around the letters, and the levels are kept far apart for more contrast.
-- **A charging screen.** Plugged in, the badge shows "Charging" or "Full" and a bar. Uploads work all the while.
+- **64 brightness levels instead of 16,** spaced for the eye and corrected for how the LEDs behave. See
+  [64 brightness levels](#64-brightness-levels) below.
+- **Its own shading.** Solid shapes are lit from one side, far parts are dimmer, backgrounds are pushed down and go
+  dark right around the letters, and dark and bright parts are kept far apart for more contrast.
+- **A charging screen.** Plugged in, the badge shows "Charging" or "Full" and a softly shaded bar. Uploads work all the while.
+
+## 64 brightness levels
+
+With 16 levels, soft light showed as bands. This version has 64, and three things make them count:
+
+- **Measured light.** The LEDs of a column pair share their current, so one LED alone gives about 1.9 times the
+  light of one in a full column pair. How long an LED stays lit now depends on how many are lit with it, so a lone
+  spark and a solid shape on the same level are meant to look equally bright.
+- **Steps for the eye.** The eye tells dark levels apart far better than bright ones, so the levels are spaced to look
+  like even steps, not to be even steps of light.
+- **Finer drawing.** The effects used in UnkinD work out their gradients in 64 levels: the solid logo, the
+  backgrounds, the flag, the heart, the bomb, the lamp over 40C3 and the finale. The charging bar does too. The other
+  effects still draw in 16 levels, which are spread over the 64.
+
+Scene scripts have not changed: levels in them still go from 0 to 15. New is `lift=0..3` for `stage`, `story` and
+`act`, which raises the middle levels and leaves black and full light alone.
+
+The display lights the brightest LEDs of a column pair first and lets the dimmer ones join them, one step for each
+level in use, so a higher level is always lit longer than a lower one. The engine draws straight into the display's
+spare buffer, which saves the memory this needs. The table and the sums are in `fw/src/greycal.h`; check them on a PC:
+
+```
+cc -O2 -Ifw/src -o greycheck tools/greycheck.c && ./greycheck
+```
+
+## Thanks
+
+- **[taxfromdk](https://github.com/taxfromdk)** for pointing me in the right direction on the calibration of the LEDs.
+  The camera measurements behind the light table come from the [badgefun](https://github.com/taxfromdk/badgefun)
+  project (Apache 2.0).
+- **pippin** for sharing his knowledge of how to optimise it even further.
+- **[xecaz](https://github.com/xecaz/badge.magic.xecaz)** and **[FOSSASIA](https://github.com/fossasia/badgemagic-firmware)**
+  for the firmware this is built on.
 
 ## What is different from FOSSASIA's firmware
 
 Most of this comes from xecaz's version.
 
-- 16 brightness levels per LED (bit planes, 39 µs unit), display swept about 77 times a second.
+- 64 brightness levels per LED, display swept about 78 times a second.
 - An effects engine (`fw/src/fx.c`): the badge plays a scene of up to 16 pictures and a list of steps, stored in
   its flash. The same C file is compiled on the PC to make previews.
 - Firmware update over USB (`tools/fwupdate.py`, about 7 seconds), so the bootloader is only needed once.
 - Bluetooth, the menu, the clock and the games are gone. WCH's Bluetooth library also held the scheduler, so
-  there is a small one of our own (`fw/src/sched.c`). The image is 150 KB instead of about 200 KB.
+  there is a small one of our own (`fw/src/sched.c`). The image is 154 KB instead of about 200 KB.
 - Charging screen (`fw/src/charge.h`): plugged in, the badge shows "Charging" or "Full" and a bar.
   USB uploads work all the while; a scene that was sent is shown at once, and KEY2 short goes from the charging screen
   to the scene and back.
@@ -58,6 +92,7 @@ Most of this comes from xecaz's version.
 | `tools/fwupdate.py` | sends a firmware image to a badge that already runs this firmware |
 | `tools/build-fw.sh` | builds `fw/` inside a bubblewrap sandbox |
 | `tools/build-fw-docker.sh` | the same build inside a Docker container, for macOS |
+| `tools/greycheck.c` | checks the light table and the on-times of the 64 levels on a PC |
 | `tools/badge.py` | sends classic 1-bit messages ("wang" protocol), for stock and FOSSASIA firmware |
 | `tools/greystream.py`, `tools/logo_*.py` | older grey-level picture tools from before the engine |
 | `tools/99-wch-isp.rules` | udev rule for access to the badge and the chip's bootloader |
@@ -96,10 +131,10 @@ python3 tools/fwupdate.py --send usb             # on macOS
 ## Scenes
 
 ```
-python3 tools/fxscene.py gfx/unkind2.fx                        # check, show the size
-python3 tools/fxscene.py gfx/unkind2.fx --preview out.gif      # draw it on the PC with the engine's own code
-python3 tools/fxscene.py gfx/unkind2.fx --send /dev/hidrawN    # store it on the badge
-python3 tools/fxscene.py gfx/unkind2.fx --send usb             # the same on macOS
+python3 tools/fxscene.py gfx/unkind3.fx                        # check, show the size
+python3 tools/fxscene.py gfx/unkind3.fx --preview out.gif      # draw it on the PC with the engine's own code
+python3 tools/fxscene.py gfx/unkind3.fx --send /dev/hidrawN    # store it on the badge
+python3 tools/fxscene.py gfx/unkind3.fx --send usb             # the same on macOS
 ```
 
 A scene script is a few lines of text:

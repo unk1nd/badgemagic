@@ -31,7 +31,7 @@ static void route_interfaces(USB_SETUP_REQ *request)
 	uint8_t ifn = request->wIndex & 0xff;
 	PRINT("wInterfaceNumber: 0x%02x\n", ifn);
 
-	if (if_handlers[ifn])
+	if (ifn < IF_HANDLERS && if_handlers[ifn])
 		if_handlers[ifn](request);
 }
 

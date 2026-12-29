@@ -85,6 +85,7 @@
  *     4  zoom at the start, 6 at the end: log2(zoom) * 256, signed 16 bit
  *        (zoom 1 = one picture pixel per LED)
  *     8  angle at the start, 10 at the end: 1/1024 turns, signed, clockwise
+ *        (kinds 15 to 17: 8 = raise the middle levels by up to this much, 0..3)
  *     12 pan width, 13 pan height in quarter pixels, 14 laps: the view
  *        moves over the picture in a lying figure 8, laps times
  *     15 flags: 1 = the picture repeats in every direction (its sides
@@ -108,6 +109,6 @@
  */
 extern int fx_temp; // degrees Celsius, for the scene that shows them; the caller keeps it up to date
 int fx_init(const uint8_t *scene, uint32_t len); // 0 = scene accepted
-void fx_frame(uint32_t now_ms, uint8_t *out);   // FX_W * FX_H levels 0..15, row by row
+void fx_frame(uint32_t now_ms, uint8_t *out);   // FX_W * FX_H levels 0..63, row by row
 
 #endif

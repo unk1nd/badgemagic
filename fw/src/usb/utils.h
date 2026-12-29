@@ -12,6 +12,7 @@ enum USB_RESPONSE_TYPE {
 
 void cfg_desc_append(void *desc);
 int ep_cb_register(int ep_num, void (*cb)());
+#define IF_HANDLERS (4)      // interfaces 0..3 can have a handler; in use: 0 HID, 1 serial
 int if_cb_register(uint8_t if_num, void (*cb)(USB_SETUP_REQ *request));
 void dma_register(uint8_t endpoint_number, void *buf_addr);
 
