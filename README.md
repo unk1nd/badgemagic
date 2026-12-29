@@ -31,6 +31,8 @@ this at your own risk.
   dark right around the letters, and dark and bright parts are kept far apart for more contrast.
 - **A charging screen.** Plugged in, the badge shows "Charging" or "Full" and a softly shaded bar. Uploads work all the while.
 
+  ![The charging screen: the bar fills up, then it says Full](gfx/charging_preview.gif)
+
 ## 64 brightness levels
 
 With 16 levels, soft light showed as bands. This version has 64, and three things make them count:
