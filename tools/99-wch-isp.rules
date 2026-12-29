@@ -1,0 +1,7 @@
+# WCH ISP bootloader (CH58x and others), VID 0x4348 / PID 0x55e0: access for the logged-in user (wchisp)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="4348", ATTRS{idProduct}=="55e0", MODE="0664", GROUP="plugdev", TAG+="uaccess"
+# The same bootloader under WCH's other vendor ID, 0x1a86 / 0x55e0 (wchisp looks for both)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55e0", MODE="0664", GROUP="plugdev", TAG+="uaccess"
+# LED badge in normal mode, VID 0x0416 / PID 0x5020: USB HID and serial access
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0416", ATTRS{idProduct}=="5020", MODE="0664", GROUP="plugdev", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="0416", ATTRS{idProduct}=="5020", MODE="0664", GROUP="plugdev", TAG+="uaccess"
