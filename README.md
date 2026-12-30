@@ -81,7 +81,7 @@ Most of this comes from xecaz's version.
 - 64 brightness levels per LED, display swept about 78 times a second.
 - An effects engine (`fw/src/fx.c`): the badge plays a scene of up to 16 pictures and a list of steps, stored in
   its flash. The same C file is compiled on the PC to make previews.
-- Firmware update over USB (`tools/fwupdate.py`, about 7 seconds), so the bootloader is only needed once.
+- Firmware update over USB (`tools/fwupdate.py`, about 7 seconds on Linux, 25 on a Mac), so the bootloader is only needed once.
 - Bluetooth, the menu, the clock and the games are gone. WCH's Bluetooth library also held the scheduler, so
   there is a small one of our own (`fw/src/sched.c`). The image is 154 KB instead of about 200 KB.
 - Charging screen (`fw/src/charge.h`): plugged in, the badge shows "Charging" or "Full" and a bar.
@@ -131,9 +131,9 @@ tools/build-fw-docker.sh      # macOS, needs Docker
 
 The mirror is not run by the makers of the compiler, so both scripts keep it in a sandbox without network access.
 
-xecaz's board is printed `B1144C_250901` and mine `B1144C_260404`: both have two buttons, USB-C and LED line T
-on PB6. Other boards need other settings (see `fw/README.md` and the Makefile). The same image also runs on badges
-of this kind whose KEY1 is wired the other way round (pulling to ground).
+The 64-level version is tested on boards printed `B1144C_250901` and `B1144C_260404`, with the same image on both. They
+have two buttons, USB-C and LED line T on PB6. Other boards need other settings (see `fw/README.md` and the Makefile).
+The image also runs on badges of this kind whose KEY1 is wired the other way round (pulling to ground).
 
 ## Getting it onto a badge
 
