@@ -100,6 +100,7 @@ Most of this comes from xecaz's version.
 | `fw/` | the firmware (build with `make`, see below) |
 | `tools/fxscene.py` | scene script -> scene, preview on the PC, send to the badge |
 | `tools/fwupdate.py` | sends a firmware image to a badge that already runs this firmware |
+| `tools/fresh_meat.sh` | takes factory badges one after the other: flashes the firmware and sends the scene |
 | `tools/build-fw.sh` | builds `fw/` inside a bubblewrap sandbox |
 | `tools/build-fw-docker.sh` | the same build inside a Docker container, for macOS |
 | `tools/greycheck.c` | checks the light table and the on-times of the 64 levels on a PC |
@@ -130,6 +131,9 @@ The first time, the image goes in through the chip's bootloader with
 [wchisp](https://github.com/ch32-rs/wchisp): `wchisp flash fw/build-xecaz/badgemagic-ch582.bin`. On this board
 the bootloader starts when KEY2 (next to the USB socket) is held while capacitor C3 is shorted for a moment;
 it stays for about 10 seconds. Do not run `wchisp config reset`; it is not needed.
+
+`tools/fresh_meat.sh` does this for one badge after the other: it waits for the bootloader, flashes, waits for the badge
+to start and sends the UnkinD show (`-s` for another scene, `-1` for a single badge).
 
 After that, updates go over USB:
 
