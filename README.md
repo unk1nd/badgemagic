@@ -111,15 +111,25 @@ Most of this comes from xecaz's version.
 
 ## Building
 
-You need the MounRiver RISC-V GCC (`riscv-none-embed-`), which is not included. `tools/build-fw.sh` expects it
-in `tools/toolchain/RISC-V_Embedded_GCC/` and builds for the board this was made on:
+You need the MounRiver RISC-V GCC (`riscv-none-embed-`), which is not included. It is in the
+[1.92 toolchain release](https://github.com/ch32-riscv-ug/MounRiver_Studio_Community_miror/releases/tag/1.92-toolchain)
+of a community mirror. Take `riscv-none-embed-gcc-8-linux-1.92.zip` (253 MB), on a Mac too: there the compiler runs in a
+Linux container. Unpack it in the top folder of this repository and move it to where the build scripts look for it:
 
 ```
-tools/build-fw.sh          # = make KEY_COUNT=2 LED_PIN_T_B6=1 ..., output in fw/build-xecaz/
+unzip riscv-none-embed-gcc-8-linux-1.92.zip
+mkdir -p tools/toolchain
+mv riscv-none-embed-gcc-8-linux-1.92 tools/toolchain/RISC-V_Embedded_GCC
 ```
 
-On macOS use `tools/build-fw-docker.sh`, which does the same in a Docker container. It needs the Linux x86-64
-toolchain in that folder, not the macOS one.
+Then build for the board this was made on; the output goes to `fw/build-xecaz/`:
+
+```
+tools/build-fw.sh             # Linux, needs bubblewrap
+tools/build-fw-docker.sh      # macOS, needs Docker
+```
+
+The mirror is not run by the makers of the compiler, so both scripts keep it in a sandbox without network access.
 
 xecaz's board is printed `B1144C_250901` and mine `B1144C_260404`: both have two buttons, USB-C and LED line T
 on PB6. Other boards need other settings (see `fw/README.md` and the Makefile). The same image also runs on badges
